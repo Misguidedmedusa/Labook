@@ -2001,14 +2001,72 @@
       switchView('experiments');
     }
 
-  function renderExperiments() {
+ function renderExperiments() {
       const wrap = document.getElementById('experiments-workspace');
       const filtered = appState.experiments.filter(e =>
         expTabMode === 'active' ? e.status === 'active' : e.status !== 'active'
       );
 
+      // Build Outcome & Variation Analysis Banner for Archive tab
+      let analysisHTML = '';
+      if (expTabMode === 'archive') {
+        const completedRuns = appState.experiments.filter(e => e.status === 'completed');
+        const failedRuns = appState.experiments.filter(e => e.status === 'failed');
+        const totalArchived = completedRuns.length + failedRuns.length;
+        const successRate = totalArchived > 0 ? Math.round((completedRuns.length / totalArchived) * 100) : 0;
+
+        const workedItems = [];
+        const failedItems = [];
+
+        appState.experiments.forEach(exp => {
+          if (exp.status === 'completed') {
+            const lastNote = [...(exp.steps || [])].reverse().find(s => s.note)?.note;
+            workedItems.push(`<strong>${escapeHTML(exp.title)}</strong> (${escapeHTML(exp.project)})${lastNote ? ` — "${escapeHTML(lastNote)}"` : ''}`);
+          } else if (exp.status === 'failed') {
+            const lastNote = [...(exp.steps || [])].reverse().find(s => s.note)?.note;
+            failedItems.push(`<strong>${escapeHTML(exp.title)}</strong> (${escapeHTML(exp.project)})${lastNote ? ` — "${escapeHTML(lastNote)}"` : ''}`);
+          }
+
+          (exp.steps || []).forEach((s, idx) => {
+            (s.variations || []).forEach(v => {
+              const entry = `<strong>${escapeHTML(v.label)}</strong> in <em>${escapeHTML(exp.title)}</em> (Step ${idx + 1})${v.result ? ` → ${escapeHTML(v.result)}` : ''}`;
+              if (v.outcome === 'worked') workedItems.push(entry);
+              if (v.outcome === 'failed') failedItems.push(entry);
+            });
+          });
+        });
+
+        analysisHTML = `
+          <div class="card mb-3" style="background:linear-gradient(135deg, #FFFDF9 0%, #F7EFF6 100%);border-color:#D8BFD5;">
+            <div class="flex-between mb-2">
+              <h3 class="card-title">📊 Experiment & Variation Outcome Analysis</h3>
+              <div class="flex-gap">
+                <span class="tag-pill tag-sage">✓ ${completedRuns.length} Completed</span>
+                <span class="tag-pill tag-rose">✕ ${failedRuns.length} Failed</span>
+                <span class="tag-pill">${successRate}% Run Success Rate</span>
+              </div>
+            </div>
+            <div class="grid-2 mt-2">
+              <div class="step-card" style="background:#F4F9F4;border-color:#C7DEC9;margin-bottom:0;">
+                <strong style="color:#2B4B2F;font-size:0.86rem;">✓ What Worked (${workedItems.length})</strong>
+                ${workedItems.length === 0
+                  ? `<p style="font-size:0.8rem;color:var(--ink-muted);margin-top:6px;">No completed runs or "Worked ✓" step variations logged yet.</p>`
+                  : `<ul style="margin:6px 0 0 18px;font-size:0.81rem;line-height:1.5;">${workedItems.map(item => `<li>${item}</li>`).join('')}</ul>`}
+              </div>
+              <div class="step-card" style="background:#FDF4F5;border-color:#EBC7CA;margin-bottom:0;">
+                <strong style="color:#6E2328;font-size:0.86rem;">✕ What Didn't Work (${failedItems.length})</strong>
+                ${failedItems.length === 0
+                  ? `<p style="font-size:0.8rem;color:var(--ink-muted);margin-top:6px;">No failed runs or "Failed ✕" step variations logged yet.</p>`
+                  : `<ul style="margin:6px 0 0 18px;font-size:0.81rem;line-height:1.5;">${failedItems.map(item => `<li>${item}</li>`).join('')}</ul>`}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       if (filtered.length === 0) {
         wrap.innerHTML = `
+          ${analysisHTML}
           <div class="empty-state">
             <h3 class="serif" style="color:var(--plum-dark);">No ${expTabMode === 'active' ? 'Active Experiments' : 'Archived Runs'}</h3>
             <p>${expTabMode === 'active' ? 'Start a new experiment or launch one directly from a flowchart protocol.' : 'Completed and failed experiment logs will appear here.'}</p>
@@ -2022,6 +2080,8 @@
       const firstUndoneIdx = currentExp.steps.findIndex(s => !s.done);
 
       wrap.innerHTML = `
+        ${analysisHTML}
+
         <div class="flex-gap mb-3">
           ${filtered.map(e => `
             <button class="btn btn-sm ${e.id === currentExp.id ? 'btn-plum' : ''}" onclick="selectedExperimentId='${e.id}';renderExperiments()">
@@ -2033,7 +2093,7 @@
         <div class="exp-split">
           <!-- Left: Step-by-Step Walkthrough with Alternative Variations -->
           <div class="card">
-            <div class="flex-between mb-3">
+            <div class="flex-between mb-3" style="flex-wrap:wrap;">
               <div>
                 <span class="tag-pill">${escapeHTML(currentExp.project)}</span>
                 <span class="tag-pill ${currentExp.status === 'completed' ? 'tag-sage' : currentExp.status === 'failed' ? 'tag-rose' : 'tag-sky'}">${currentExp.status.toUpperCase()}</span>
@@ -2043,8 +2103,11 @@
                 ${currentExp.status === 'active' ? `
                   <button class="btn btn-sm" onclick="addStepToExp('${currentExp.id}')">+ Step</button>
                   <button class="btn btn-sage btn-sm" onclick="finishExperiment('${currentExp.id}', 'completed')">Complete Run</button>
-                  <button class="btn btn-sm" style="color:var(--rose);" onclick="finishExperiment('${currentExp.id}', 'failed')">Mark Failed</button>
-                ` : ''}
+                  <button class="btn btn-sm" style="color:var(--amber);" onclick="finishExperiment('${currentExp.id}', 'failed')">Mark Failed</button>
+                ` : `
+                  <button class="btn btn-sm" onclick="finishExperiment('${currentExp.id}', 'active')">Reopen Run</button>
+                `}
+                <button class="btn btn-sm" style="color:var(--rose);" onclick="deleteExperiment('${currentExp.id}')" title="Delete this experiment permanently">🗑 Delete</button>
               </div>
             </div>
 
@@ -2065,6 +2128,7 @@
                     <div class="flex-gap">
                       ${step.timerSec > 0 ? `<button class="btn btn-sm" onclick="startTimer('${escapeHTML(step.title)}', ${step.timerSec})">⏱ ${Math.round(step.timerSec/60)}m</button>` : ''}
                       <button class="btn btn-sm btn-sage" onclick="addStepVariation('${currentExp.id}', '${step.id}')" title="Add an alternative condition or result for this step">+ Alternative</button>
+                      <button class="btn btn-sm" style="color:var(--rose);padding:4px 8px;" onclick="deleteExpStep('${currentExp.id}', '${step.id}')" title="Remove this step">✕</button>
                     </div>
                   </div>
                   ${step.details ? `<div style="font-size:0.83rem;color:var(--ink-muted);margin:6px 0 0 27px;">${escapeHTML(step.details)}</div>` : ''}
@@ -2154,12 +2218,36 @@
       `;
     }
 
+    function deleteExperiment(expId) {
+      const exp = appState.experiments.find(e => e.id === expId);
+      if (!exp) return;
+      if (!confirm(`Are you sure you want to delete "${exp.title}"? This action cannot be undone.`)) return;
+      appState.experiments = appState.experiments.filter(e => e.id !== expId);
+      if (selectedExperimentId === expId) selectedExperimentId = null;
+      saveState();
+      logActivity('Experiment', `Deleted "${exp.title}"`);
+      renderExperiments();
+      renderHome();
+    }
+
+    function deleteExpStep(expId, stepId) {
+      const exp = appState.experiments.find(e => e.id === expId);
+      if (!exp) return;
+      const step = exp.steps.find(s => s.id === stepId);
+      if (!step) return;
+      if (!confirm(`Remove step "${step.title}" from this experiment?`)) return;
+      exp.steps = exp.steps.filter(s => s.id !== stepId);
+      saveState();
+      renderExperiments();
+      renderHome();
+    }
+
     function addStepVariation(expId, stepId) {
       const exp = appState.experiments.find(e => e.id === expId);
       const step = exp && exp.steps.find(s => s.id === stepId);
       if (!step) return;
       if (!step.variations) step.variations = [];
-      const letter = String.fromCharCode(66 + step.variations.length); // B, C, D...
+      const letter = String.fromCharCode(66 + step.variations.length);
       step.variations.push({
         id: String(Date.now()),
         label: `Alternative ${letter}`,
@@ -2274,6 +2362,7 @@
         triggerSuccessConfetti();
       }
       renderExperiments();
+      renderHome();
     }
 
     /* ==================== 4. DATA TOOLBOX (CALCULATORS & CHARTS) ==================== */
