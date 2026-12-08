@@ -2001,7 +2001,7 @@
       switchView('experiments');
     }
 
-    function renderExperiments() {
+  function renderExperiments() {
       const wrap = document.getElementById('experiments-workspace');
       const filtered = appState.experiments.filter(e =>
         expTabMode === 'active' ? e.status === 'active' : e.status !== 'active'
@@ -2031,7 +2031,7 @@
         </div>
 
         <div class="exp-split">
-          <!-- Left: Step-by-Step Walkthrough -->
+          <!-- Left: Step-by-Step Walkthrough with Alternative Variations -->
           <div class="card">
             <div class="flex-between mb-3">
               <div>
@@ -2062,19 +2062,60 @@
                       <input type="checkbox" ${step.done ? 'checked' : ''} onchange="toggleExpStep('${currentExp.id}', '${step.id}')" style="width:17px;height:17px;accent-color:var(--plum-accent);" />
                       <strong>Step ${idx + 1}: ${escapeHTML(step.title)}</strong>
                     </label>
-                    ${step.timerSec > 0 ? `<button class="btn btn-sm" onclick="startTimer('${escapeHTML(step.title)}', ${step.timerSec})">⏱ ${Math.round(step.timerSec/60)}m</button>` : ''}
+                    <div class="flex-gap">
+                      ${step.timerSec > 0 ? `<button class="btn btn-sm" onclick="startTimer('${escapeHTML(step.title)}', ${step.timerSec})">⏱ ${Math.round(step.timerSec/60)}m</button>` : ''}
+                      <button class="btn btn-sm btn-sage" onclick="addStepVariation('${currentExp.id}', '${step.id}')" title="Add an alternative condition or result for this step">+ Alternative</button>
+                    </div>
                   </div>
                   ${step.details ? `<div style="font-size:0.83rem;color:var(--ink-muted);margin:6px 0 0 27px;">${escapeHTML(step.details)}</div>` : ''}
                   <div style="margin:8px 0 0 27px;">
-                    <input type="text" class="input" placeholder="Observation notes for this step..." value="${escapeHTML(step.note || '')}"
+                    <input type="text" class="input" placeholder="Primary observation / result for this step..." value="${escapeHTML(step.note || '')}"
                            onchange="updateStepNote('${currentExp.id}', '${step.id}', this.value)" />
                     <div class="flex-gap mt-2">
                       <label class="btn btn-sm" style="margin:0;cursor:pointer;">
-                        Attach Gel / Step Photo
+                        📷 Attach Gel / Step Photo
                         <input type="file" accept="image/*" style="display:none;" onchange="attachStepPhoto(event, '${currentExp.id}', '${step.id}')" />
                       </label>
                     </div>
                     ${step.photo ? `<img src="${step.photo}" style="max-height:130px;border-radius:10px;margin-top:8px;border:1px solid var(--card-border);" />` : ''}
+
+                    ${(step.variations && step.variations.length > 0) ? `
+                      <div style="margin-top:10px;padding-left:12px;border-left:2.5px dashed var(--plum-accent);">
+                        <div style="font-size:0.76rem;font-weight:700;color:var(--plum-dark);margin-bottom:6px;">
+                          🔀 Alternative Conditions / Results (${step.variations.length})
+                        </div>
+                        ${step.variations.map((v, vIdx) => `
+                          <div class="step-card" style="padding:9px 11px;margin-bottom:8px;background:#F9F2F8;border-color:#D8BFD5;">
+                            <div class="flex-between mb-1">
+                              <input type="text" class="input" style="font-size:0.81rem;font-weight:600;width:62%;"
+                                     value="${escapeHTML(v.label)}"
+                                     placeholder="Condition name (e.g., Alt B: 95°C boil / 1:500 Ab)"
+                                     onchange="updateStepVariation('${currentExp.id}', '${step.id}', ${vIdx}, 'label', this.value)" />
+                              <div class="flex-gap">
+                                <select class="input" style="font-size:0.75rem;padding:4px 6px;width:auto;"
+                                        onchange="updateStepVariation('${currentExp.id}', '${step.id}', ${vIdx}, 'outcome', this.value)">
+                                  <option value="pending" ${v.outcome === 'pending' ? 'selected' : ''}>Testing</option>
+                                  <option value="worked" ${v.outcome === 'worked' ? 'selected' : ''}>Worked ✓</option>
+                                  <option value="failed" ${v.outcome === 'failed' ? 'selected' : ''}>Failed ✕</option>
+                                </select>
+                                <button class="btn btn-sm" style="color:var(--rose);padding:2px 7px;" onclick="removeStepVariation('${currentExp.id}', '${step.id}', ${vIdx})">✕</button>
+                              </div>
+                            </div>
+                            <input type="text" class="input mb-1" style="font-size:0.8rem;"
+                                   value="${escapeHTML(v.result || '')}"
+                                   placeholder="Result for this alternative condition..."
+                                   onchange="updateStepVariation('${currentExp.id}', '${step.id}', ${vIdx}, 'result', this.value)" />
+                            <div class="flex-gap mt-1">
+                              <label class="btn btn-sm" style="margin:0;cursor:pointer;font-size:0.74rem;">
+                                📷 Alt Photo
+                                <input type="file" accept="image/*" style="display:none;" onchange="attachVariationPhoto(event, '${currentExp.id}', '${step.id}', ${vIdx})" />
+                              </label>
+                            </div>
+                            ${v.photo ? `<img src="${v.photo}" style="max-height:110px;border-radius:8px;margin-top:6px;border:1px solid var(--card-border);" />` : ''}
+                          </div>
+                        `).join('')}
+                      </div>
+                    ` : ''}
                   </div>
                 </div>
               `;
@@ -2113,12 +2154,63 @@
       `;
     }
 
+    function addStepVariation(expId, stepId) {
+      const exp = appState.experiments.find(e => e.id === expId);
+      const step = exp && exp.steps.find(s => s.id === stepId);
+      if (!step) return;
+      if (!step.variations) step.variations = [];
+      const letter = String.fromCharCode(66 + step.variations.length); // B, C, D...
+      step.variations.push({
+        id: String(Date.now()),
+        label: `Alternative ${letter}`,
+        outcome: 'pending',
+        result: '',
+        photo: ''
+      });
+      saveState();
+      renderExperiments();
+    }
+
+    function updateStepVariation(expId, stepId, varIdx, field, value) {
+      const exp = appState.experiments.find(e => e.id === expId);
+      const step = exp && exp.steps.find(s => s.id === stepId);
+      const variation = step && step.variations && step.variations[varIdx];
+      if (!variation) return;
+      variation[field] = value;
+      saveState();
+      if (field === 'outcome' && value === 'worked' && typeof triggerSuccessConfetti === 'function') {
+        triggerSuccessConfetti();
+      } else if (field === 'outcome' && value === 'failed' && typeof triggerFailureComfort === 'function') {
+        triggerFailureComfort();
+      }
+    }
+
+    function removeStepVariation(expId, stepId, varIdx) {
+      const exp = appState.experiments.find(e => e.id === expId);
+      const step = exp && exp.steps.find(s => s.id === stepId);
+      if (!step || !step.variations) return;
+      step.variations.splice(varIdx, 1);
+      saveState();
+      renderExperiments();
+    }
+
+    function attachVariationPhoto(e, expId, stepId, varIdx) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        updateStepVariation(expId, stepId, varIdx, 'photo', ev.target.result);
+        renderExperiments();
+      };
+      reader.readAsDataURL(file);
+    }
+
     function addStepToExp(expId) {
       const title = prompt('Enter step title:');
       if (!title) return;
       const exp = appState.experiments.find(e => e.id === expId);
       if (exp) {
-        exp.steps.push({ id: String(Date.now()), title: title.trim(), details: '', timerSec: 0, done: false, note: '', photo: '' });
+        exp.steps.push({ id: String(Date.now()), title: title.trim(), details: '', timerSec: 0, done: false, note: '', photo: '', variations: [] });
         saveState();
         renderExperiments();
       }
@@ -2176,6 +2268,11 @@
       exp.status = status;
       saveState();
       logActivity('Experiment', `Marked "${exp.title}" as ${status}`);
+      if (status === 'failed' && typeof triggerFailureComfort === 'function') {
+        triggerFailureComfort();
+      } else if (status === 'completed' && typeof triggerSuccessConfetti === 'function') {
+        triggerSuccessConfetti();
+      }
       renderExperiments();
     }
 
